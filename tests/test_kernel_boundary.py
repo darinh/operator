@@ -194,12 +194,26 @@ MAX_MODULE_LINES = 603
 #: replaced was longer, so the rendered text shrank; the extra line is the
 #: tuple `_family` now returns, which makes one lookup feed both the opening
 #: sentence and the child commands. 2841 is the measured size.
-MAX_KERNEL_CODE_LINES = 2841
+#:
+#: Raised from 2841 to 2851 so mail reaches a session that is not Copilot. The
+#: supervisor no longer waits for a Copilot session id alone before it types
+#: mail: a timer also opens the gate, and a waiting message ends the poll sleep
+#: early. `OPERATOR_NO_PREAMBLE` drops the launch preamble. 2851 is the
+#: measured size.
+#:
+#: Raised from 2851 to 2875 so an operator can run Claude Code as well as
+#: Copilot. The record carries a harness, `launch` picks the executable and
+#: the argument shape from it, and the supervisor gives Copilot's defaults and
+#: its session-id wait to Copilot alone. 2875 is the measured size.
+MAX_KERNEL_CODE_LINES = 2875
 
 #: Per-module code ceiling, the same split applied one file down.
 #: Raised from 325 when the runner records custody beside the pid file.
 #: `runner.py` is the largest at 331. 331 is the measured size.
-MAX_MODULE_CODE_LINES = 331
+# Raised from 331 to 345 for `operator start --harness`: `lifecycle` reads the
+# option, refuses a second harness on an existing operator and stores the
+# first. 345 is the measured size.
+MAX_MODULE_CODE_LINES = 345
 
 
 def code_lines(source: str) -> int:

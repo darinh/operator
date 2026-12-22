@@ -46,6 +46,24 @@ def copilot_executable() -> str | None:
     return shutil.which("copilot")
 
 
+#: The agent CLIs an operator can run. Claude's executable is
+#: ``OPERATOR_CLAUDE_CMD`` when set, so a wrapper script can stand in for it.
+HARNESSES = ("copilot", "claude")
+
+
+def harness_of(instance: Instance) -> str:
+    """The harness on ``instance``'s operator record, Copilot without one."""
+    import operators
+    record = operators.find(instance.id)
+    return record.harness if record else "copilot"
+
+
+def harness_executable(harness: str) -> str | None:
+    if harness == "claude":
+        return os.environ.get("OPERATOR_CLAUDE_CMD") or shutil.which("claude")
+    return copilot_executable()
+
+
 def _ensure_usage_logging(argv: list[str]) -> list[str]:
     """Ensure Copilot logs the data the metrics pipeline depends on.
 
@@ -68,7 +86,11 @@ def _ensure_usage_logging(argv: list[str]) -> list[str]:
 def start_session(instance: Instance, copilot_args: list[str], session_num: int,
                   remain_on_exit: bool, preamble: str = "") -> None:
     cwd = Path.cwd()
-    exe = copilot_executable()
+    harness = harness_of(instance)
+    exe = harness_executable(harness)
+    if not exe and harness == "claude":
+        die("Claude Code ('claude') was not found on PATH.\n"
+            "  Put it there, or set OPERATOR_CLAUDE_CMD to the command that runs it.")
     if not exe:
         die("GitHub Copilot CLI ('copilot') was not found on PATH.\n"
             "  Install it: https://docs.github.com/en/copilot/how-tos/copilot-cli")
@@ -76,7 +98,11 @@ def start_session(instance: Instance, copilot_args: list[str], session_num: int,
     options, literal = at_dashdash(copilot_args)
     task = " ".join(literal[1:]).strip()
     prompt = f"{preamble} Task: {task}".strip() if task else preamble
-    argv = _ensure_usage_logging([exe, *options, *(["-i", prompt] if prompt else [])])
+    if harness == "claude":
+        argv = [exe, *options, *([prompt] if prompt else [])]
+    else:
+        argv = _ensure_usage_logging(
+            [exe, *options, *(["-i", prompt] if prompt else [])])
 
     remove_file(instance.restart_marker)
     # `remove_file` already logs the failure; what is recorded here is the

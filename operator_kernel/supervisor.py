@@ -18,8 +18,8 @@ from instance import Instance
 import mail
 from argtail import before_terminator
 from launch import (args_have_explicit_session, extract_agent_from_args,
-                    handle_existing_session, has_agent_flag, start_session,
-                    with_experimental)
+                    handle_existing_session, harness_of, has_agent_flag,
+                    start_session, with_experimental)
 from mux import MuxError
 from preamble import build_preamble
 from probes import log, marker_set, marker_state, remove_file, utcnow
@@ -42,8 +42,10 @@ def run_loop_mode(instance: Instance, user_args: list[str], is_fresh: bool) -> i
     # would leave a record making every caller wait out
     # `SUPERVISOR_STARTUP_GRACE` for a process that is already gone.
     atexit.register(remove_file, instance.loop_startup_file)
-    copilot_args = with_experimental(
+    harness = harness_of(instance)
+    copilot_args = (with_experimental(
         ["--yolo", "--autopilot", "--no-ask-user", "--effort", "high"])
+        if harness == "copilot" else [])
     # No `--agent` unless the caller passed one. `anvil:anvil` was this
     # developer's custom agent, and injecting it made every unconfigured start
     # crash-loop on a machine that only has stock Copilot CLI.
@@ -159,7 +161,7 @@ def run_loop_mode(instance: Instance, user_args: list[str], is_fresh: bool) -> i
                     resume_id = ""
 
                 handoff = handoff_state(workdir, instance.id)
-                launch_preamble = build_preamble(
+                launch_preamble = "" if os.environ.get("OPERATOR_NO_PREAMBLE") else build_preamble(
                     instance,
                     crash_recovery=(had_predecessor
                                     and handoff.verdict == HANDOFF_MISSING),
@@ -194,7 +196,7 @@ def run_loop_mode(instance: Instance, user_args: list[str], is_fresh: bool) -> i
                 session_started_at = time.time()
 
                 # Record the CLI session id once the runner discovers it.
-                for _ in range(SESSION_ID_WAIT):
+                for _ in range(SESSION_ID_WAIT if harness == "copilot" else 0):
                     sid = instance.read_session_id()
                     if sid:
                         instance.save_state(session_num, run_started, sid)
@@ -229,7 +231,12 @@ def run_loop_mode(instance: Instance, user_args: list[str], is_fresh: bool) -> i
                             MUX.kill_session(instance.session)
                         instance.cleanup_files()
                         return 0
-                    _sleep(POLL_INTERVAL)
+                    poll_ends = time.time() + POLL_INTERVAL
+                    while time.time() < poll_ends and not shutdown["requested"]:
+                        _sleep(min(1.0, max(0.0, poll_ends - time.time())))
+                        if (mail.waiting(instance.id)
+                                and _mail_ready(instance, session_started_at)):
+                            break
                     if shutdown["requested"]:
                         raise KeyboardInterrupt
                     if not is_copilot_running(instance):
@@ -297,10 +304,7 @@ def run_loop_mode(instance: Instance, user_args: list[str], is_fresh: bool) -> i
                         # supervisor sees the request before it sees the exit.
                         restart_requested = True
                         break
-                    # Only once this launch has reported its session id: the
-                    # file is cleared before each launch, and keystrokes sent
-                    # before the session is up are lost.
-                    if instance.read_session_id():
+                    if _mail_ready(instance, session_started_at):
                         mail.deliver(instance)
 
                 if restart_requested:
@@ -347,6 +351,18 @@ def run_loop_mode(instance: Instance, user_args: list[str], is_fresh: bool) -> i
     finally:
         remove_file(instance.loop_pid_file)
         remove_file(instance.loop_startup_file)
+
+
+#: Keystrokes sent to a session that has only just launched are lost. Copilot
+#: reports a session id once it is up; a CLI that writes no such log is given
+#: this long instead.
+MAIL_GRACE_SECONDS = 10
+
+
+def _mail_ready(instance: Instance, session_started_at: "float | None") -> bool:
+    return bool(instance.read_session_id()) or (
+        session_started_at is not None
+        and time.time() - session_started_at >= MAIL_GRACE_SECONDS)
 
 
 def _spawn_background_loop(instance: Instance, copilot_args: list[str],
