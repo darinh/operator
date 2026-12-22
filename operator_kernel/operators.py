@@ -32,6 +32,8 @@ class Operator:
     parent: str = "human"
     #: The parent agent's copilot pid, or the pid that ran a person's start.
     started_by_pid: int = 0
+    #: Which agent CLI the operator's sessions run: see ``launch.HARNESSES``.
+    harness: str = "copilot"
 
     def instance(self) -> Instance:
         return Instance(self.id, self.name)
@@ -74,7 +76,10 @@ def _load(path: Path) -> Operator | None:
     started_by = payload.get("started_by_pid")
     if isinstance(started_by, bool) or not isinstance(started_by, int) or started_by < 0:
         started_by = 0
-    return Operator(op_id, name, cwd, created, parent, started_by)
+    harness = payload.get("harness")
+    if harness not in ("copilot", "claude"):
+        harness = "copilot"
+    return Operator(op_id, name, cwd, created, parent, started_by, harness)
 
 
 def _write(op: Operator) -> None:
@@ -83,7 +88,8 @@ def _write(op: Operator) -> None:
     dest = _path(op.id)
     tmp = dest.with_name(f"{dest.name}.{os.getpid()}.tmp")
     payload = {"id": op.id, "name": op.name, "cwd": op.cwd, "created": op.created,
-               "parent": op.parent, "started_by_pid": op.started_by_pid}
+               "parent": op.parent, "started_by_pid": op.started_by_pid,
+               "harness": op.harness}
     tmp.write_text(json.dumps(payload), encoding="utf-8")
     os.replace(tmp, dest)
 
@@ -190,13 +196,13 @@ def _records_lock():
 
 
 def create(name: str, cwd: Path, *, parent: str = HUMAN,
-           started_by_pid: int = 0) -> Operator:
+           started_by_pid: int = 0, harness: str = "copilot") -> Operator:
     with _records_lock():
         problem = name_problem(name)
         if problem:
             raise BadName(problem)
         op = Operator(_new_id(), name.strip(), str(Path(cwd).resolve()), utcnow(),
-                      parent, started_by_pid)
+                      parent, started_by_pid, harness)
         _write(op)
         return op
 

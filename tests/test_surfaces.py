@@ -239,7 +239,8 @@ BOTH_RUN = {"alpha": ("here", "running"), "bravo": ("there", "running")}
 IDLE_HERE = {"alpha": ("here", "offline")}
 REGISTERED = "registered this directory as a project (<guid>)"
 START_USAGE = ("Usage: operator start [NAME] [--name NAME] [--dir DIR] "
-               "[--agent AGENT] [--attach] [--fresh] [task...]")
+               "[--agent AGENT] [--harness copilot|claude] [--attach] [--fresh] "
+               "[task...]")
 DELETE_USAGE = "Usage: operator delete NAME [--yes]"
 HANDOFF_USAGE = ("Usage: operator handoff --status TEXT [--next TEXT] "
                  "[--context TEXT] [--instance NAME] [--no-restart]")
@@ -611,6 +612,16 @@ CASES = [
                                                    "fix", "the", "build"])],
                  "operators": [("alpha", "here")], "registered": ["here"],
                  "said": REGISTERED + "\nstarted alpha (pid 41)"}),
+    Case("start-harness",
+         argv=(["start", "alpha", "--harness", "claude"],
+               ["start", "--name", "alpha", "--harness=claude"]),
+         expect={"events": [spawned("alpha")],
+                 "operators": [("alpha", "here")], "registered": ["here"],
+                 "said": REGISTERED + "\nstarted alpha (pid 41)"}),
+    Case("start-harness-unknown", code=2,
+         argv=(["start", "alpha", "--harness", "gemini"],
+               ["start", "alpha", "--harness=gemini"]),
+         expect={"said": "operator start --harness needs copilot or claude"}),
     Case("start-help",
          argv=(["start", "--help"], ["start", "-h"]),
          expect={"said": START_USAGE}),

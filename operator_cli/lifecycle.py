@@ -62,20 +62,23 @@ def _listed(record) -> str:
 def start(rest: list[str]) -> int:
     from .entry import _bootstrap
     _bootstrap()
+    from launch import HARNESSES
     name, fresh, attach_now, copilot, words, where = None, False, False, [], [], None
+    harness = None
     options, literal = at_dashdash(rest)
     i = 0
     while i < len(options):
         arg = options[i]
         if arg in ("-h", "--help"):
             print("Usage: operator start [NAME] [--name NAME] [--dir DIR] [--agent AGENT] "
-                  "[--attach] [--fresh] [task...]")
+                  "[--harness copilot|claude] [--attach] [--fresh] [task...]")
             return 0
         if arg == "--fresh":
             fresh = True
         elif arg == "--attach":
             attach_now = True
-        elif arg in ("--name", "--dir") or arg.startswith(("--name=", "--dir=")):
+        elif arg in ("--name", "--dir", "--harness") or arg.startswith(
+                ("--name=", "--dir=", "--harness=")):
             flag, eq, value = arg.partition("=")
             if not eq:
                 i += 1
@@ -83,8 +86,13 @@ def start(rest: list[str]) -> int:
             if not value.strip():
                 print(f"operator start {flag} needs a value", file=sys.stderr)
                 return 2
+            if flag == "--harness" and value not in HARNESSES:
+                print("operator start --harness needs copilot or claude", file=sys.stderr)
+                return 2
             if flag == "--name":
                 name = value
+            elif flag == "--harness":
+                harness = value
             else:
                 where = value
         elif arg == "--agent":
@@ -123,10 +131,12 @@ def start(rest: list[str]) -> int:
             return 2
         name = default_name(place)
     return family.in_slot(who, lambda: _launch(
-        who, name, explicit, place, where, attach_now=attach_now, fresh=fresh, copilot=copilot))
+        who, name, explicit, place, where, attach_now=attach_now, fresh=fresh, copilot=copilot,
+        harness=harness))
 
 
-def _launch(who, name, explicit, place, where, *, attach_now, fresh, copilot) -> int:
+def _launch(who, name, explicit, place, where, *, attach_now, fresh, copilot,
+            harness=None) -> int:
     import operators
     from supervisor import _spawn_background_loop
     from supervisor_control import active_instances, launch_status
@@ -137,6 +147,9 @@ def _launch(who, name, explicit, place, where, *, attach_now, fresh, copilot) ->
                                     "Leave out --dir to start it there.")
         if family.not_yours("start", who, record):
             return 2
+        if harness not in (None, record.harness):
+            return family.refuse("start", f"{record.name} runs {record.harness}. "
+                                 "Delete it to start one that runs another harness.")
         if any(item.id == record.id for item in active_instances()):
             if attach_now and not fresh and not copilot:
                 print(f"{record.name} is already running")
@@ -164,7 +177,8 @@ def _launch(who, name, explicit, place, where, *, attach_now, fresh, copilot) ->
             print(f"registered this directory as a project ({guid})")
         try:
             record = operators.create(name, place, parent=parent,
-                                      started_by_pid=started_by)
+                                      started_by_pid=started_by,
+                                      harness=harness or "copilot")
         except operators.BadName as exc:
             print(str(exc), file=sys.stderr)
             return 2

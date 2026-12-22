@@ -157,3 +157,84 @@ def test_mail_is_typed_only_once_the_session_reports_its_id(
     assert op.mail.waiting(inst.id) == (0 if reported else 1)
 
 
+
+
+def _post_ping(inst):
+    op.mail.post(inst.id, {"from": "human", "from_name": "human", "to": inst.id,
+                           "relation": "your parent", "text": "ping",
+                           "sent": "2026-01-02T03:04:05Z"})
+
+
+def test_mail_is_typed_without_a_session_id_once_the_grace_has_passed(
+        looping, monkeypatch):
+    """A CLI that writes no log never reports an id. A timer opens the gate."""
+    inst = op.Instance("claude-like")
+    _post_ping(inst)
+    polls = {"n": 0}
+
+    def start_session(instance, args, session_num, remain_on_exit=False, preamble=""):
+        op.MUX.sessions[instance.session] = {"cwd": "", "argv": [],
+                                             "remain_on_exit": False, "dead": False}
+
+    def running(instance):
+        polls["n"] += 1
+        if polls["n"] >= 2:
+            instance.stop_marker.touch()
+        return True
+
+    monkeypatch.setattr(op, "start_session", start_session)
+    monkeypatch.setattr(op, "is_copilot_running", running)
+    monkeypatch.setattr(op, "stop_session_gracefully", lambda instance: None)
+    monkeypatch.setattr(op, "SESSION_ID_WAIT", 0)
+    monkeypatch.setattr(op.supervisor, "MAIL_GRACE_SECONDS", 0)
+    assert op.run_loop_mode(inst, ["--agent", "test:agent"], is_fresh=True) == 0
+    typed = [text for _, text in op.MUX.keys if text.startswith("[operator message")]
+    assert typed == ["[operator message from the person who started you] ping"]
+    assert op.mail.waiting(inst.id) == 0
+
+
+@pytest.mark.parametrize("flag, expect_preamble", [(None, True), ("1", False)])
+def test_the_launch_preamble_can_be_turned_off(looping, monkeypatch, flag,
+                                               expect_preamble):
+    seen = []
+
+    def start_session(instance, args, session_num, remain_on_exit=False, preamble=""):
+        seen.append(preamble)
+        instance.stop_marker.touch()
+
+    monkeypatch.setattr(op, "start_session", start_session)
+    monkeypatch.setattr(op, "stop_session_gracefully", lambda instance: None)
+    if flag is None:
+        monkeypatch.delenv("OPERATOR_NO_PREAMBLE", raising=False)
+    else:
+        monkeypatch.setenv("OPERATOR_NO_PREAMBLE", flag)
+    op.run_loop_mode(op.Instance("quiet"), ["--agent", "test:agent"], is_fresh=True)
+    assert seen, "start_session was never called"
+    assert bool(seen[0]) is expect_preamble
+
+
+def test_a_claude_operator_launches_claude_with_the_task_and_no_copilot_flags(
+        looping, monkeypatch, tmp_path):
+    import launch
+    import operators
+    record = operators.create("triage", tmp_path / "work", harness="claude")
+    assert operators.find("triage").harness == "claude"
+    captured = []
+
+    def save(inst, argv, cwd, n):
+        captured.append(list(argv))
+        inst.stop_marker.touch()
+        return inst.spec_file
+
+    monkeypatch.setattr(launch, "write_launch_spec", save)
+    monkeypatch.setenv("OPERATOR_CLAUDE_CMD", "my-claude.cmd")
+    monkeypatch.setattr(op.Instance, "copilot_pid", lambda self: 1)
+    monkeypatch.setattr(op, "stop_session_gracefully", lambda instance: None)
+    monkeypatch.setenv("OPERATOR_NO_PREAMBLE", "1")
+    op.run_loop_mode(record.instance(), ["--", "triage the bugs"], is_fresh=True)
+    assert captured == [["my-claude.cmd", "Task: triage the bugs"]]
+
+
+def test_a_record_with_no_harness_runs_copilot(looping, tmp_path):
+    import operators
+    assert operators.create("old", tmp_path / "work").harness == "copilot"

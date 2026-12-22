@@ -80,8 +80,14 @@ CLI = REPO / "operator_cli"
 # Raised to 1642/2114 so the menu shows (?) for its count and lists no one to
 # message when it cannot tell who runs it, where `operator inbox` and
 # `operator send` refuse. Both are the measured sizes.
-MAX_CLI_CODE_LINES = 1642
-MAX_CLI_TOTAL_LINES = 2114
+#
+# Raised to 1656 for `operator start --harness`, which `lifecycle` reads,
+# checks against the operator's stored harness and creates the record with.
+# 1656 is the measured size.
+MAX_CLI_CODE_LINES = 1656
+# Raised to 2128 with the code ceiling above, for `--harness`. 2128 is the
+# measured size.
+MAX_CLI_TOTAL_LINES = 2128
 
 
 def cli_modules() -> list[Path]:
