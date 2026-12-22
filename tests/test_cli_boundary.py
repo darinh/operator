@@ -84,10 +84,15 @@ CLI = REPO / "operator_cli"
 # Raised to 1656 for `operator start --harness`, which `lifecycle` reads,
 # checks against the operator's stored harness and creates the record with.
 # 1656 is the measured size.
-MAX_CLI_CODE_LINES = 1656
+#
+# Raised to 1663 so `operator send` lets an agent's own session hear from a
+# process it started, and records which process. 1663 is the measured size.
+MAX_CLI_CODE_LINES = 1663
 # Raised to 2128 with the code ceiling above, for `--harness`. 2128 is the
 # measured size.
-MAX_CLI_TOTAL_LINES = 2128
+# Raised to 2137 with the code ceiling above, for the process `send` names.
+# 2137 is the measured size.
+MAX_CLI_TOTAL_LINES = 2137
 
 
 def cli_modules() -> list[Path]:

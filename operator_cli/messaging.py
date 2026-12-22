@@ -6,6 +6,7 @@ reads theirs with `operator inbox`, and an operator may too.
 """
 from __future__ import annotations
 
+import os
 import sys
 
 from . import family
@@ -44,14 +45,22 @@ def send(rest: list[str]) -> int:
                    else (HUMAN, HUMAN))
     to, name = (record.id, record.name) if record else (HUMAN, HUMAN)
     records = all_operators() or []
-    if not lineage.may_message(me, to, records):
+    # A process the agent started may tell its own session something, and the
+    # message names that process, since it is not the agent.
+    own = isinstance(who, Agent) and to == me
+    if not own and not lineage.may_message(me, to, records):
         return family.refuse("send", f"{name} is not your parent or your child, "
                                      "and mail goes only between those two.")
-    relation = ("an operator you started" if to == HUMAN
+    relation = ("a process you started" if own else "an operator you started" if to == HUMAN
                 else "your parent" if lineage.parents(records)[to] == me else "your child")
     try:
+        sender = {}
+        if own:
+            import process_tree
+            pid = process_tree.shell(process_tree.ancestry(os.getpid()) or [])
+            sender = {"pid": pid, "image": process_tree.image(pid)}
         mail.post(to, {"from": me, "from_name": my_name, "to": to, "relation": relation,
-                       "text": text, "sent": utcnow()})
+                       "text": text, "sent": utcnow(), **sender})
     except OSError as exc:
         print(f"could not send: {exc}", file=sys.stderr)
         return 1

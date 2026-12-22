@@ -192,6 +192,17 @@ def ancestry(pid: int) -> "list[int] | None":
     return chain
 
 
+def image(pid: int) -> str:
+    """The program name of ``pid``, or "" when it cannot be read."""
+    if IS_WINDOWS:
+        return (_win_table() or {}).get(pid, (0, ""))[1]
+    try:
+        with open(f"/proc/{pid}/comm", encoding="utf-8") as comm:
+            return comm.read().strip()
+    except OSError:
+        return ""
+
+
 def shell(chain: "list[int]") -> int:
     """Which process ran this command, given this process's ``ancestry``.
 

@@ -140,7 +140,11 @@ def forget(recipient: str) -> bool:
 def line(message: dict) -> str:
     """The message as one line. The header names the sender, and means the
     line never starts with a character a Copilot session reads as a command."""
-    if message["from"] == HUMAN:
+    pid = message.get("pid")
+    if isinstance(pid, int) and not isinstance(pid, bool):
+        image = flat(str(message.get("image", ""))).translate(_UNBRACKETED)
+        sender = f"the process you started: pid {pid}" + (f" ({image})" if image else "")
+    elif message["from"] == HUMAN:
         sender = "the person who started you"
     else:
         sender = (f"{message['from_name'].translate(_UNBRACKETED)} ({message['from']}), "
