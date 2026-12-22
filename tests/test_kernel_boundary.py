@@ -205,7 +205,12 @@ MAX_MODULE_LINES = 603
 #: Copilot. The record carries a harness, `launch` picks the executable and
 #: the argument shape from it, and the supervisor gives Copilot's defaults and
 #: its session-id wait to Copilot alone. 2875 is the measured size.
-MAX_KERNEL_CODE_LINES = 2875
+#:
+#: Raised from 2875 to 2887 so an agent's own session can be told something by
+#: a process it started, such as a watcher script. The message names that
+#: process by pid and program, read from the process table the caller's
+#: ancestry already comes from. 2887 is the measured size.
+MAX_KERNEL_CODE_LINES = 2887
 
 #: Per-module code ceiling, the same split applied one file down.
 #: Raised from 325 when the runner records custody beside the pid file.
